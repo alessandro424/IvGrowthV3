@@ -1,0 +1,16 @@
+{
+  "name": "ivgrowth-bdr-tracker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "IVGrowth · Trazabilidad BDR (Fase 1): actividad de llamadas (Aircall) y reuniones (Notion) por BDR y proyecto.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "sync": "node --disable-warning=ExperimentalWarning scripts/sync-once.js",
+    "create-admin": "node --disable-warning=ExperimentalWarning scripts/create-admin.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/metrics.test.js"
+  }
+}
