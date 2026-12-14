@@ -109,6 +109,13 @@ main { padding: 26px 32px 48px; min-width: 0; }
 .filters input[type=date] { padding: 6px 8px; }
 
 .card { background: #fff; border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px 20px; }
+/* Estado de los datos */
+.sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.source { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 3px; }
+.source-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.data-note { margin-top: 10px; }
+a.btn { text-decoration: none; }
+.card + .tiles { margin-top: 16px; }
 .tiles + .card, .tiles + .grid, .card + .card, .grid + .card, .card + .grid, .grid + .grid { margin-top: 16px; }
 .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .card-head p { margin: 2px 0 0; color: var(--gray-blue); font-size: 12.5px; }

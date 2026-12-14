@@ -257,6 +257,108 @@ function viewLogin() {
   email.focus();
 }
 
+// ---------- estado de los datos ----------
+const SYNC_STATE = {
+  ok: { label: 'Al día', cls: 'on_track', icon: 'check' },
+  cargando: { label: 'Cargando…', cls: 'revisar', icon: 'dash' },
+  en_cola: { label: 'En cola', cls: 'sin_kpi_ok', icon: 'dash' },
+  nunca: { label: 'Sin sincronizar', cls: 'sin_kpi_ok', icon: 'dash' },
+  error: { label: 'Error', cls: 'off_track', icon: 'cross' },
+  sin_configurar: { label: 'Sin configurar', cls: 'off_track', icon: 'alert' },
+};
+const STEP_LABELS = {
+  google_sheets: 'KPIs de la hoja de asignación', aircall_usuarios: 'Usuarios de Aircall', aircall_llamadas: 'Llamadas recientes',
+  aircall_numeros: 'Números de Aircall', aircall_historico: 'Histórico de llamadas', notion_reuniones: 'Reuniones de Notion', ia_llamadas: 'Análisis de llamadas con IA',
+};
+function ago(isoTime) {
+  if (!isoTime) return 'nunca';
+  const min = Math.max(0, Math.round((Date.now() - new Date(isoTime).getTime()) / 60e3));
+  if (min < 1) return 'hace un momento';
+  if (min < 60) return `hace ${min} min`;
+  if (min < 48 * 60) return `hace ${Math.round(min / 60)} h`;
+  return `el ${new Date(isoTime).toLocaleDateString('es-ES')}`;
+}
+function syncChip(s) {
+  const optionalOff = s.state === 'sin_configurar' && s.optional;
+  const st = optionalOff ? { label: 'No conectada (opcional)', cls: 'sin_kpi_ok', icon: 'dash' } : SYNC_STATE[s.state];
+  const el = h('span', { class: `status ${st.cls}` }, st.label);
+  el.insertAdjacentHTML('afterbegin', ICONS[st.icon]);
+  return el;
+}
+
+async function startSync(full) {
+  if (full && !confirm('Se volverán a leer todas las llamadas y reuniones del histórico. Tarda varios minutos y no borra nada. ¿Continuar?')) return;
+  await api('/api/admin/sync', { method: 'POST', body: { full: Boolean(full) } });
+}
+
+// Panel vivo: se actualiza solo mientras está en pantalla. onData se llama cuando entran datos nuevos.
+function dataPanel({ onData, detailed = false, onStatus } = {}) {
+  const admin = state.me.role === 'admin';
+  const box = h('div', { class: admin ? 'card data-panel' : 'data-note muted small' });
+  let signature = null;
+  let shown = false;
+
+  const draw = (s) => {
+    if (!admin) {
+      box.textContent = s.running && !s.calls_updated_at ? 'Cargando los datos por primera vez…'
+        : `Llamadas actualizadas ${ago(s.calls_updated_at)} · Reuniones actualizadas ${ago(s.meetings_updated_at)}${s.running ? ' · actualizando…' : ''}`;
+      return;
+    }
+    const error = h('div', { class: 'error', role: 'alert' });
+    const button = h('button', {
+      class: 'btn', disabled: s.running,
+      onclick: async (e) => { e.target.disabled = true; try { await startSync(false); tick(); } catch (ex) { error.textContent = ex.message; e.target.disabled = false; } },
+    }, s.running ? 'Sincronizando…' : 'Sincronizar ahora');
+    const items = s.sources.filter((x) => detailed || !x.optional || x.state === 'error').map((x) => {
+      const d = s.data[x.key];
+      const unit = { aircall: 'llamadas', notion: 'reuniones' }[x.key];
+      return h('div', { class: 'source' },
+        h('div', { class: 'source-head' }, h('strong', {}, x.label), syncChip(x)),
+        h('div', { class: 'muted small' }, x.gives),
+        d ? h('div', { class: 'small' }, d.items ? `${fmt(d.items)} ${unit} guardadas desde el ${dateLabel(d.first_day)}` : `Todavía no hay ${unit} guardadas`) : null,
+        x.state === 'sin_configurar'
+          ? h('div', { class: x.optional ? 'muted small' : 'error' }, x.optional ? x.fallback : `Falta ${x.missing_env.join(' y ')} en Render → Environment`)
+          : h('div', { class: 'small' }, `Última lectura correcta: ${ago(x.last_ok)}`),
+        x.error ? h('div', { class: 'error' }, x.error) : null);
+    });
+    const p = s.progress;
+    box.replaceChildren(...[
+      h('div', { class: 'card-head' },
+        h('div', {}, h('h2', {}, 'Origen y estado de los datos'),
+          h('p', {}, p ? `Ahora: ${STEP_LABELS[p.step] || 'preparando'}${p.items ? ` · ${fmt(p.items)} leídos` : ''}${p.detail ? ` · ${p.detail}` : ''}` : `Se actualiza solo cada ${s.intervalMin} minutos.`)),
+        h('div', { class: 'row-actions' }, detailed ? null : h('a', { href: '#/sync', class: 'btn ghost' }, 'Ver detalle'), button)),
+      h('div', { class: 'sources' }, items),
+      s.data.aircall.backfill_pending && s.sources[0].last_ok ? h('div', { class: 'callout', style: 'margin-top:12px' }, 'Los últimos 7 días ya están cargados. El histórico sigue entrando: los periodos más antiguos pueden estar incompletos.') : null,
+      s.bdrs_unlinked.length && s.data.aircall.items ? h('div', { class: 'callout accent', style: 'margin-top:12px' }, `Sin usuario de Aircall vinculado, salen con 0 llamadas: ${s.bdrs_unlinked.join(', ')}. Se vinculan en Configuración → BDRs.`) : null,
+      s.ephemeral ? h('div', { class: 'callout accent', style: 'margin-top:12px' }, 'Render no tiene configurado DATA_DIR: los datos, usuarios y contraseñas se borran en cada reinicio y hay que cargarlos otra vez. Añade un disco en /var/data y la variable DATA_DIR=/var/data.') : null,
+      error,
+    ].filter(Boolean));
+  };
+
+  async function tick() {
+    clearTimeout(box.timer);
+    if (shown && !box.isConnected) return;
+    let next = 15000;
+    try {
+      const s = await api(admin ? '/api/admin/sync' : '/api/sync');
+      draw(s);
+      onStatus?.(s);
+      if (s.running) next = 2500;
+      const sig = admin ? s.sources.map((x) => x.last_ok).join('|') : `${s.calls_updated_at}|${s.meetings_updated_at}`;
+      const changed = signature !== null && sig !== signature;
+      signature = sig;
+      // No se refresca la tabla mientras se edita una fecha.
+      if (changed && onData && box.isConnected && document.activeElement?.type !== 'date') return onData();
+    } catch (e) {
+      if (!state.me) return;
+      box.replaceChildren(h('p', { class: 'error' }, `No se puede leer el estado de los datos: ${e.message}`));
+    }
+    shown = true;
+    box.timer = setTimeout(tick, next);
+  }
+  return { box, ready: tick() };
+}
+
 // ---------- scoreboard ----------
 async function viewScoreboard() {
   const main = document.querySelector('main');
@@ -305,6 +407,7 @@ async function viewScoreboard() {
     h('div', { class: 'page-head' },
       h('div', {}, h('h1', {}, admin ? 'Scoreboard completo' : 'Scoreboard del equipo'), h('p', {}, 'Ranking por % de consecución del KPI de reuniones, no por volumen. El objetivo se prorratea por días laborables del periodo.')),
       periodFilter(render)),
+    admin ? dataPanel({ onData: render }).box : null,
     tiles,
     h('div', { class: 'card' },
       h('div', { class: 'card-head' },
@@ -312,7 +415,7 @@ async function viewScoreboard() {
         h('div', { class: 'legend' }, Object.entries(STATUS).slice(0, 3).map(([k, s]) => h('span', { title: s.help }, statusChip(k))))),
       table(headers, rows),
       h('p', { class: 'muted small', style: 'margin:10px 0 0' }, 'En objetivo: KPI de reuniones cumplido. Revisar: hace la actividad mínima pero no llega al KPI. Por debajo: ni actividad mínima ni KPI.'),
-      admin ? h('p', { class: 'muted small', style: 'margin:10px 0 0' }, 'Haz clic en un BDR para ver su detalle. Reuniones = filas del AE Meeting Tracker con Booking Date en el periodo (sin Inbound). Llamadas = salientes de Aircall.') : null),
+      admin ? h('p', { class: 'muted small', style: 'margin:10px 0 0' }, 'Haz clic en un BDR para ver su detalle. Reuniones = filas del AE Meeting Tracker con Booking Date en el periodo (sin Inbound). Llamadas = salientes de Aircall.') : dataPanel({ onData: render }).box),
     footer());
 }
 
@@ -561,21 +664,22 @@ async function viewConfig() {
 // ---------- sincronización ----------
 async function viewSync() {
   const main = document.querySelector('main');
-  const s = await api('/api/admin/sync');
-  const labels = { aircall: 'Aircall', notion: 'Notion', google_sheets: 'Google Sheets (hoja de asignación)', ia: 'IA (OpenAI) sobre grabaciones' };
-  fill(main, 
+  const history = h('div', {});
+  const panel = dataPanel({
+    detailed: true,
+    onStatus: (s) => history.replaceChildren(table(['Paso', 'Resultado', { t: 'Leídos', r: 1 }, { t: 'Duración', r: 1 }, 'Terminó', 'Detalle'], s.log.map((l) => h('tr', {},
+      td(STEP_LABELS[l.source] || l.source),
+      h('td', {}, syncChip({ state: l.ok ? 'ok' : 'error' })),
+      td(l.ok ? fmt(l.items) : '—', 1), td(dur((new Date(l.finished_at) - new Date(l.started_at)) / 1000), 1),
+      td(new Date(l.finished_at).toLocaleString('es-ES')), td(l.message || ''))), { empty: 'Aún no ha terminado ninguna lectura' })),
+  });
+  fill(main,
     h('div', { class: 'page-head' },
-      h('div', {}, h('h1', {}, 'Sincronización'), h('p', {}, `Lectura automática de las fuentes cada ${s.intervalMin} minutos. La app solo lee: no envía mensajes ni escribe en Aircall, Notion ni Drive.`)),
-      h('button', { class: 'btn', disabled: s.running, onclick: async () => { await api('/api/admin/sync', { method: 'POST', body: {} }); setTimeout(render, 1500); } }, s.running ? 'Sincronizando…' : 'Sincronizar ahora')),
-    h('div', { class: 'grid g2' },
-      h('div', { class: 'card' }, h('h2', {}, 'Fuentes'),
-        table(['Fuente', 'Estado'], Object.entries(s.sources).map(([k, on]) => h('tr', {}, td(labels[k]), h('td', {}, on ? h('span', { class: 'chip' }, 'Conectada') : h('span', { class: 'muted' }, 'Sin configurar')))))),
-      h('div', { class: 'card' }, h('h2', {}, 'Última sincronización correcta'),
-        table(['Paso', 'Terminó'], s.last.map((l) => h('tr', {}, td(l.source), td(new Date(l.finished_at).toLocaleString('es-ES'))))))),
-    s.errors.length ? h('div', { class: 'card' }, h('h2', {}, 'Errores recientes'),
-      table(['Paso', 'Cuándo', 'Mensaje'], s.errors.map((e) => h('tr', {}, td(e.source), td(new Date(e.finished_at).toLocaleString('es-ES')), td(e.message))))) : null,
+      h('div', {}, h('h1', {}, 'Sincronización'), h('p', {}, 'La app solo lee: no envía mensajes ni escribe en Aircall, Notion ni Drive.')),
+      h('button', { class: 'btn ghost', onclick: async () => { try { await startSync(true); render(); } catch (e) { alert(e.message); } } }, 'Recargar todo el histórico')),
+    panel.box,
+    h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('div', {}, h('h2', {}, 'Historial de lecturas'), h('p', {}, 'Los últimos 25 pasos, del más reciente al más antiguo.'))), history),
     footer());
-  if (s.running) setTimeout(() => { if (location.hash === '#/sync') render(); }, 4000);
 }
 
 initPeriod();

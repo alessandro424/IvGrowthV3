@@ -2,6 +2,7 @@
 import { config } from './config.js';
 import { db, tx, getCursor, setCursor, json } from './db.js';
 import { madridDay } from './time.js';
+import { progress } from './progress.js';
 
 const BASE = 'https://api.aircall.io/v1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -9,15 +10,17 @@ let lastRequest = 0;
 
 export const aircallEnabled = () => Boolean(config.aircall.id && config.aircall.token);
 
-export async function aircall(pathAndQuery) {
+export async function aircall(pathAndQuery, retries = 3) {
   const wait = 1100 - (Date.now() - lastRequest);
   if (wait > 0) await sleep(wait);
   lastRequest = Date.now();
   const auth = Buffer.from(`${config.aircall.id}:${config.aircall.token}`).toString('base64');
-  const res = await fetch(BASE + pathAndQuery, { headers: { Authorization: `Basic ${auth}` } });
-  if (res.status === 429) {
+  const res = await fetch(BASE + pathAndQuery, { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(30e3) });
+  if (res.status === 429 && retries > 0) {
+    progress.detail = 'Aircall ha limitado las peticiones: esperando 1 minuto';
     await sleep(61e3);
-    return aircall(pathAndQuery);
+    progress.detail = null;
+    return aircall(pathAndQuery, retries - 1);
   }
   if (!res.ok) throw new Error(`Aircall ${res.status} en ${pathAndQuery.split('?')[0]}`);
   return res.json();
@@ -34,27 +37,35 @@ async function* paginate(pathname, key, params = {}) {
 
 const normDigits = (s) => (s ? String(s).replace(/[^\d+]/g, '') : null);
 
-export async function syncUsersAndNumbers() {
+// Usuarios de Aircall y su vínculo con cada BDR: sin esto, las llamadas no se atribuyen a nadie.
+export async function syncUsers() {
   const users = [];
   for await (const u of paginate('/users', 'users')) users.push(u);
-  const numbers = [];
-  for await (const n of paginate('/numbers', 'numbers')) numbers.push(n);
-  // El listado no trae los usuarios de cada número: se pide número a número.
-  for (const n of numbers) {
-    const full = await aircall(`/numbers/${n.id}`);
-    n.users = full.number?.users || [];
-  }
   tx(() => {
     const upU = db.prepare('INSERT INTO aircall_users(id, name, email) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, email = excluded.email');
     for (const u of users) upU.run(u.id, u.name, (u.email || '').toLowerCase());
     // Vincula cada BDR con su usuario de Aircall por email.
     db.prepare(`UPDATE bdrs SET aircall_user_id = (SELECT id FROM aircall_users a WHERE a.email = lower(bdrs.email))
                 WHERE aircall_user_id IS NULL OR aircall_user_id NOT IN (SELECT id FROM aircall_users)`).run();
+  });
+  return users.length;
+}
+
+export async function syncNumbers() {
+  const numbers = [];
+  for await (const n of paginate('/numbers', 'numbers')) numbers.push(n);
+  // El listado no trae los usuarios de cada número: se pide número a número.
+  for (const n of numbers) {
+    const full = await aircall(`/numbers/${n.id}`);
+    n.users = full.number?.users || [];
+    progress.items++;
+  }
+  tx(() => {
     const upN = db.prepare(`INSERT INTO numbers(id, name, digits, aircall_user_ids, updated_at) VALUES(?, ?, ?, ?, datetime('now'))
       ON CONFLICT(id) DO UPDATE SET name = excluded.name, digits = excluded.digits, aircall_user_ids = excluded.aircall_user_ids, updated_at = excluded.updated_at`);
     for (const n of numbers) upN.run(n.id, n.name, n.digits, JSON.stringify(n.users.map((u) => u.id)));
   });
-  return users.length + numbers.length;
+  return numbers.length;
 }
 
 const upsertCall = () => db.prepare(`
@@ -75,23 +86,59 @@ export function callRow(c) {
   ];
 }
 
+const WEEK = 7 * 86400; // ventanas de 7 días para no superar el máximo de resultados por consulta
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+async function loadWindow(from, to) {
+  const stmt = upsertCall();
+  let batch = [];
+  let count = 0;
+  const flush = () => { tx(() => { for (const c of batch) stmt.run(...callRow(c)); }); batch = []; };
+  for await (const c of paginate('/calls', 'calls', { from: String(from), to: String(to), order: 'desc' })) {
+    batch.push(c);
+    count++;
+    progress.items++;
+    if (batch.length >= 50) flush();
+  }
+  flush();
+  return count;
+}
+
+// Llamadas recientes: desde la última sincronización o, la primera vez, los últimos 7 días.
 export async function syncCalls() {
-  const now = Math.floor(Date.now() / 1000);
+  const now = nowSec();
   const cursor = Number(getCursor('aircall_calls')) || 0;
   // Solapa 3 horas para recoger llamadas que seguían en curso en la sincronización anterior.
-  let from = cursor ? cursor - 3 * 3600 : now - config.aircall.backfillDays * 86400;
+  const start = cursor ? cursor - 3 * 3600 : now - WEEK;
   let count = 0;
-  const stmt = upsertCall();
-  // Ventanas de 7 días para no superar el máximo de resultados por consulta.
-  while (from < now) {
-    const to = Math.min(from + 7 * 86400, now);
-    const batch = [];
-    for await (const c of paginate('/calls', 'calls', { from: String(from), to: String(to), order: 'asc' })) batch.push(c);
-    tx(() => { for (const c of batch) stmt.run(...callRow(c)); });
-    count += batch.length;
-    from = to;
-  }
+  for (let to = now; to > start; to -= WEEK) count += await loadWindow(Math.max(start, to - WEEK), to);
+  if (!cursor) setCursor('aircall_backfill', start);
   setCursor('aircall_calls', now);
+  return count;
+}
+
+const backfillTarget = () => nowSec() - config.aircall.backfillDays * 86400;
+
+// Queda histórico por cargar. Sin cursor propio, la base viene de una versión que ya lo cargó entero.
+export function backfillPending() {
+  if (!getCursor('aircall_calls')) return true;
+  const oldest = Number(getCursor('aircall_backfill'));
+  return Boolean(oldest) && oldest > backfillTarget();
+}
+
+// Histórico: de lo más reciente a lo más antiguo. Guarda el avance tras cada semana y, si se corta, sigue donde iba.
+export async function backfillCalls() {
+  const target = backfillTarget();
+  let to = Number(getCursor('aircall_backfill'));
+  if (!to) return 0;
+  let count = 0;
+  while (to > target) {
+    const from = Math.max(target, to - WEEK);
+    count += await loadWindow(from, to);
+    to = from;
+    // Al llegar al límite se marca como completo, aunque el límite avance cada día.
+    setCursor('aircall_backfill', to <= target ? 1 : to);
+  }
   return count;
 }
 

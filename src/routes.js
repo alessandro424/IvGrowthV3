@@ -2,7 +2,7 @@
 import { db, tx, json, getSetting, setSetting } from './db.js';
 import { login, currentUser, sessionCookie, clearCookie, hashPassword, randomPassword, loginAllowed, recordFailedLogin } from './auth.js';
 import { scoreboard, bdrDetail, projectsView, dataQuality } from './metrics.js';
-import { runSync, syncStatus } from './sync.js';
+import { runSync, syncStatus, syncSummary, syncRunning } from './sync.js';
 import { relinkMeetings } from './notion.js';
 import { config } from './config.js';
 import { today, addDays, mondayOf, validDay } from './time.js';
@@ -231,10 +231,13 @@ route('POST', '/api/admin/users/bulk-bdrs', 'admin', () => {
 
 route('GET', '/api/admin/sync', 'admin', () => syncStatus());
 
-route('POST', '/api/admin/sync', 'admin', () => {
-  runSync();
+route('POST', '/api/admin/sync', 'admin', ({ body }) => {
+  if (syncRunning()) return { started: false };
+  runSync({ trigger: 'manual', full: body.full === true });
   return { started: true };
 });
+
+route('GET', '/api/sync', 'any', () => syncSummary());
 
 // ---------- Router ----------
 

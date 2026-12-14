@@ -28,6 +28,7 @@ Devuelve SOLO un JSON con:
 
 async function openai(pathname, init) {
   const res = await fetch(`https://api.openai.com/v1${pathname}`, {
+    signal: AbortSignal.timeout(120e3),
     ...init,
     headers: { Authorization: `Bearer ${config.openai.key}`, ...(init.headers || {}) },
   });

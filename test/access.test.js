@@ -78,3 +78,9 @@ test('admin: acceso completo de lectura', async () => {
   const board = await (await call('GET', '/api/scoreboard', admin)).json();
   assert.ok(board.totals);
 });
+
+test('estado de los datos: el BDR solo ve cuándo se actualizaron', async () => {
+  const bdr = await session('bdr@example.com', 'bdr-de-prueba');
+  const s = await (await call('GET', '/api/sync', bdr)).json();
+  assert.deepEqual(Object.keys(s).sort(), ['calls_updated_at', 'meetings_updated_at', 'running']);
+});

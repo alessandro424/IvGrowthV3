@@ -69,6 +69,12 @@ npm test
 | Métricas individuales | Las de todos | Solo las suyas |
 | Proyectos, calidad del dato, usuarios, KPIs, sincronización | Sí | No (la API responde 403) |
 
+## Estado de los datos
+
+El admin ve en el scoreboard de dónde sale cada dato, cuándo se leyó por última vez y qué falla, y puede pulsar **Sincronizar ahora**. En **Sincronización** está el historial de lecturas y el botón para recargar todo el histórico. Los BDRs solo ven cuándo se actualizaron los datos.
+
+La primera carga trae antes los últimos 7 días y las reuniones; el histórico entra después, semana a semana, y continúa donde iba si el servicio se reinicia (con disco persistente).
+
 ## Dar acceso a los BDRs
 
 `BDR_EMAIL`, `BDR_PASSWORD` y `BDR_LINK` crean al arrancar un primer usuario BDR. Para el resto:

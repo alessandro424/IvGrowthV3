@@ -2,6 +2,7 @@
 import { config } from './config.js';
 import { db, tx, getCursor, setCursor, json } from './db.js';
 import { addDays, today } from './time.js';
+import { progress } from './progress.js';
 
 export const notionEnabled = () => Boolean(config.notion.token);
 
@@ -14,6 +15,7 @@ async function query(body) {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30e3),
   });
   if (res.status === 429) {
     await new Promise((r) => setTimeout(r, 2000));
@@ -101,6 +103,7 @@ export async function syncMeetings() {
     const rows = data.results.map(meetingRow).map((m) => ({ ...m, bdr_id: resolve(m) }));
     tx(() => { for (const m of rows) stmt.run(...cols.map((c) => m[c])); });
     count += rows.length;
+    progress.items = count;
     next = data.has_more ? data.next_cursor : null;
   } while (next);
   setCursor('notion_meetings', startedAt);

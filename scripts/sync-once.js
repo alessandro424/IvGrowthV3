@@ -8,5 +8,5 @@ const t = Date.now();
 await runSync();
 const s = syncStatus();
 console.log(`Sincronización terminada en ${Math.round((Date.now() - t) / 1000)} s`);
-console.table(s.last);
-if (s.errors.length) console.table(s.errors);
+console.table(s.sources.map(({ label, state, last_ok, error }) => ({ label, state, last_ok, error })));
+console.table(s.log);

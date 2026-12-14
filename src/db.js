@@ -172,6 +172,10 @@ export function setCursor(source, cursor) {
     .run(source, String(cursor));
 }
 
+export function clearCursors(...sources) {
+  for (const s of sources) db.prepare('DELETE FROM sync_state WHERE source = ?').run(s);
+}
+
 export const json = (s, fallback = []) => {
   try { return JSON.parse(s ?? ''); } catch { return fallback; }
 };

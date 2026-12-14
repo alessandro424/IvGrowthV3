@@ -16,6 +16,8 @@ function loadDotEnv() {
 loadDotEnv();
 
 const env = process.env;
+// Al pegar claves en un panel es fácil arrastrar espacios o saltos de línea.
+const clean = (v) => v?.trim() || undefined;
 const dataDir = env.DATA_DIR || path.join(ROOT, 'data');
 fs.mkdirSync(dataDir, { recursive: true });
 
@@ -33,21 +35,23 @@ export const config = {
   port: Number(env.PORT || 3000),
   dataDir,
   production: env.NODE_ENV === 'production',
+  // En Render, sin DATA_DIR apuntando a un disco, la base se borra en cada reinicio.
+  ephemeralStorage: Boolean(env.RENDER) && !env.DATA_DIR,
   sessionSecret: sessionSecret(),
   tz: 'Europe/Madrid',
   syncIntervalMin: Number(env.SYNC_INTERVAL_MIN || 10),
   aircall: {
-    id: env.AIRCALL_API_ID,
-    token: env.AIRCALL_API_TOKEN,
+    id: clean(env.AIRCALL_API_ID),
+    token: clean(env.AIRCALL_API_TOKEN),
     backfillDays: Number(env.AIRCALL_BACKFILL_DAYS || 60),
   },
   notion: {
-    token: env.NOTION_TOKEN,
+    token: clean(env.NOTION_TOKEN),
     meetingsDb: env.NOTION_MEETINGS_DB || '19f8ed0a-a560-8096-8cdf-f1146b0ec18e',
     backfillDays: Number(env.NOTION_BACKFILL_DAYS || 120),
   },
   openai: {
-    key: env.OPENAI_API_KEY,
+    key: clean(env.OPENAI_API_KEY),
     transcribeModel: env.OPENAI_TRANSCRIBE_MODEL || 'gpt-4o-mini-transcribe',
     model: env.OPENAI_MODEL || 'gpt-4o-mini',
     maxCallsPerSync: Number(env.AI_MAX_CALLS_PER_SYNC || 20),
