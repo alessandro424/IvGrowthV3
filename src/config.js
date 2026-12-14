@@ -63,4 +63,10 @@ export const config = {
     password: env.ADMIN_PASSWORD,
     name: env.ADMIN_NAME || 'Administrador',
   },
+  // Usuario BDR inicial (opcional). BDR_LINK = email del BDR cuyas métricas ve.
+  bdrUser: {
+    email: env.BDR_EMAIL?.trim().toLowerCase(),
+    password: env.BDR_PASSWORD,
+    link: env.BDR_LINK?.trim().toLowerCase(),
+  },
 };

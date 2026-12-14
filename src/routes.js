@@ -4,6 +4,7 @@ import { login, currentUser, sessionCookie, clearCookie, hashPassword, randomPas
 import { scoreboard, bdrDetail, projectsView, dataQuality } from './metrics.js';
 import { runSync, syncStatus } from './sync.js';
 import { relinkMeetings } from './notion.js';
+import { config } from './config.js';
 import { today, addDays, mondayOf, validDay } from './time.js';
 
 class HttpError extends Error {
@@ -216,7 +217,7 @@ route('PUT', '/api/admin/users/:id', 'admin', ({ params, body, user }) => {
 
 route('POST', '/api/admin/users/bulk-bdrs', 'admin', () => {
   // Crea de una vez el acceso de cada BDR activo que aún no tiene usuario. Devuelve las contraseñas una sola vez.
-  const missing = db.prepare('SELECT b.id, b.name, b.email FROM bdrs b WHERE b.active = 1 AND b.email IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users u WHERE u.bdr_id = b.id OR lower(u.email) = lower(b.email))').all();
+  const missing = db.prepare('SELECT b.id, b.name, b.email FROM bdrs b WHERE b.active = 1 AND b.email IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users u WHERE (u.bdr_id = b.id AND u.email <> ?) OR lower(u.email) = lower(b.email))').all(config.bdrUser.email || '');
   const created = [];
   tx(() => {
     for (const b of missing) {

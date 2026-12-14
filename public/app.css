@@ -64,6 +64,8 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--gray-
 .btn:disabled { opacity: .55; cursor: default; }
 .error { color: var(--bad); font-size: 13px; min-height: 18px; }
 
+.login-brand h1.wordmark { text-transform: none; letter-spacing: -.01em; font-size: 60px; }
+
 /* ---------- Layout ---------- */
 .shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
 .sidebar { background: var(--dark-blue); color: #fff; padding: 22px 14px; display: flex; flex-direction: column; gap: 22px; position: sticky; top: 0; height: 100vh; }
@@ -80,6 +82,20 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--gray-
 .sidebar .me button + button { margin-left: 6px; }
 .sidebar .sig { font-size: 10.5px; color: var(--gray); padding: 0 8px; }
 
+.portal-head { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.portal-badge { margin: 0 8px; padding: 4px 10px; border-radius: 999px; font: 800 11px var(--font-title); letter-spacing: .08em; text-transform: uppercase; background: var(--accent); color: var(--dark-blue); }
+
+/* Portal BDR: barra clara, para no confundirlo con el de administración (barra azul oscuro) */
+.portal-bdr .sidebar { background: #fff; color: var(--navy); border-right: 1px solid var(--line); }
+.portal-bdr .portal-badge { background: #E4EBFD; color: #1E2C8F; }
+.portal-bdr .sidebar nav .section, .portal-bdr .sidebar .me .role, .portal-bdr .sidebar .sig { color: var(--gray-blue); }
+.portal-bdr .sidebar nav a { color: var(--navy); }
+.portal-bdr .sidebar nav a:hover { background: var(--light-gray); }
+.portal-bdr .sidebar nav a.active { background: #E4EBFD; color: #1E2C8F; box-shadow: inset 3px 0 0 #2453E0; }
+.portal-bdr .sidebar .me { border-top-color: var(--line); }
+.portal-bdr .sidebar .me button { color: var(--navy); border-color: var(--gray); }
+.portal-bdr .tile.hero { background: linear-gradient(135deg, #1E2C8F, #2453E0); }
+
 main { padding: 26px 32px 48px; min-width: 0; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
 .page-head p { margin: 4px 0 0; color: var(--gray-blue); }
@@ -93,7 +109,7 @@ main { padding: 26px 32px 48px; min-width: 0; }
 .filters input[type=date] { padding: 6px 8px; }
 
 .card { background: #fff; border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px 20px; }
-.card + .card, .grid + .card, .card + .grid, .grid + .grid { margin-top: 16px; }
+.tiles + .card, .tiles + .grid, .card + .card, .grid + .card, .card + .grid, .grid + .grid { margin-top: 16px; }
 .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .card-head p { margin: 2px 0 0; color: var(--gray-blue); font-size: 12.5px; }
 .grid { display: grid; gap: 16px; }

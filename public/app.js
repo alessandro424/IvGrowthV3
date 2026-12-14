@@ -160,15 +160,19 @@ const ROUTES = [
   { re: /^#\/sync$/, view: viewSync, admin: true },
 ];
 
+// Página de inicio de cada portal.
+const home = () => (state.me?.role !== 'admin' && state.me?.bdr ? '#/yo' : '#/');
+
 async function render() {
   document.getElementById('tooltip').hidden = true;
-  const hash = location.hash || '#/';
+  let hash = location.hash;
   if (!state.me && hash !== '#/login') {
     try { state.me = await api('/api/me'); } catch { return go('#/login'); }
   }
+  if (!hash) hash = home();
   const r = ROUTES.find((x) => x.re.test(hash)) || ROUTES[1];
   if (r.public) return r.view();
-  if (r.admin && state.me.role !== 'admin') return go('#/');
+  if (r.admin && state.me.role !== 'admin') return go(home()); // la API también responde 403
   shell(hash);
   const main = document.querySelector('main');
   fill(main, h('div', { class: 'loading' }, 'Cargando…'));
@@ -181,17 +185,22 @@ async function render() {
 
 function shell(hash) {
   const me = state.me;
-  const link = (href, text) => h('a', { href, class: hash === href ? 'active' : '' }, text);
-  const nav = [link('#/', 'Scoreboard')];
-  if (me.bdr) nav.push(link('#/yo', 'Mis métricas'));
-  if (me.role === 'admin') {
-    nav.push(h('div', { class: 'section' }, 'Administración'),
-      link('#/proyectos', 'Proyectos'), link('#/calidad', 'Calidad del dato'), link('#/config', 'Configuración'), link('#/sync', 'Sincronización'));
-  }
-  app.replaceChildren(h('div', { class: 'shell' },
+  const admin = me.role === 'admin';
+  const portal = admin ? 'Portal Admin' : 'Portal BDR';
+  document.title = `IVGrowth · ${portal}`;
+  const section = (text) => h('div', { class: 'section' }, text);
+  const link = (href, text) => h('a', { href, class: hash === href || (href === '#/' && hash.startsWith('#/bdr/')) ? 'active' : '' }, text);
+  const nav = admin
+    ? [section('Equipo'), link('#/', 'Scoreboard completo'), link('#/proyectos', 'Proyectos'), link('#/calidad', 'Calidad del dato'),
+      me.bdr ? link('#/yo', 'Mis métricas') : null,
+      section('Control'), link('#/config', 'Usuarios y configuración'), link('#/sync', 'Sincronización')]
+    : [section('Mi espacio'), me.bdr ? link('#/yo', 'Mis métricas') : null, link('#/', 'Scoreboard del equipo')];
+  app.replaceChildren(h('div', { class: `shell ${admin ? 'portal-admin' : 'portal-bdr'}` },
     h('aside', { class: 'sidebar' },
-      h('img', { class: 'logo', src: '/img/ivgrowth-logo-blanco.png', alt: 'IVGrowth' }),
-      h('nav', {}, h('div', { class: 'section' }, 'Trazabilidad BDR'), nav),
+      h('div', { class: 'portal-head' },
+        h('img', { class: 'logo', src: `/img/ivgrowth-logo-${admin ? 'blanco' : 'navy'}.png`, alt: 'IVGrowth' }),
+        h('span', { class: 'portal-badge' }, portal)),
+      h('nav', {}, nav),
       h('div', { class: 'me' },
         h('strong', {}, me.name || me.email),
         h('span', { class: 'role' }, me.role === 'admin' ? 'Administrador' : 'BDR'),
@@ -212,6 +221,7 @@ async function changePassword() {
 
 // ---------- login ----------
 function viewLogin() {
+  document.title = 'IVGrowth';
   const err = h('div', { class: 'error', role: 'alert' });
   const email = h('input', { type: 'email', name: 'email', autocomplete: 'username', required: true });
   const password = h('input', { type: 'password', name: 'password', autocomplete: 'current-password', required: true });
@@ -224,12 +234,12 @@ function viewLogin() {
       try {
         await api('/api/login', { method: 'POST', body: { email: email.value, password: password.value } });
         state.me = await api('/api/me');
-        go(state.me.role === 'admin' ? '#/' : (state.me.bdr ? '#/yo' : '#/'));
+        go(home());
       } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
     },
   },
   h('img', { src: '/img/ivgrowth-logo-navy.png', alt: 'IVGrowth' }),
-  h('h2', {}, 'Accede a tu panel'),
+  h('h2', {}, 'Accede a tu portal'),
   h('p', { class: 'muted', style: 'margin:0 0 6px' }, 'Usa tu email de IVGrowth.'),
   h('label', {}, 'Email', email),
   h('label', {}, 'Contraseña', password),
@@ -237,11 +247,11 @@ function viewLogin() {
   h('p', { class: 'muted small' }, '¿Sin acceso? Pídeselo a tu manager.'));
   app.replaceChildren(h('div', { class: 'login' },
     h('section', { class: 'login-brand' },
-      h('img', { src: '/img/ivgrowth-logo-blanco.png', alt: 'IVGrowth' }),
+      h('img', { src: '/img/ivgrowth-isotipo-blanco.png', alt: '' }),
       h('div', {},
-        h('div', { class: 'eyebrow' }, 'Operativa BDR · Fase 1'),
-        h('h1', {}, 'Trazabilidad BDR'),
-        h('p', {}, 'Actividad de llamadas y reuniones agendadas por BDR y proyecto. Soluciones comerciales con impacto medible.')),
+        h('div', { class: 'eyebrow' }, 'Portal del equipo'),
+        h('h1', { class: 'wordmark' }, 'IVGrowth'),
+        h('p', {}, 'Estrategia que se convierte en crecimiento.')),
       h('footer', {}, 'IVGrowth · Estrategias Go-To-Market B2B')),
     h('section', { class: 'login-form' }, form)));
   email.focus();
@@ -293,7 +303,7 @@ async function viewScoreboard() {
 
   fill(main, 
     h('div', { class: 'page-head' },
-      h('div', {}, h('h1', {}, 'Scoreboard'), h('p', {}, 'Ranking por % de consecución del KPI de reuniones, no por volumen. El objetivo se prorratea por días laborables del periodo.')),
+      h('div', {}, h('h1', {}, admin ? 'Scoreboard completo' : 'Scoreboard del equipo'), h('p', {}, 'Ranking por % de consecución del KPI de reuniones, no por volumen. El objetivo se prorratea por días laborables del periodo.')),
       periodFilter(render)),
     tiles,
     h('div', { class: 'card' },

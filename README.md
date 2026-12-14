@@ -61,7 +61,17 @@ npm run create-admin -- email@ivgrowth.com "Nombre"
 npm test
 ```
 
+## Portales
+
+| | Portal Admin (barra oscura) | Portal BDR (barra clara) |
+|---|---|---|
+| Scoreboard | Completo, con detalle de cada BDR | Ranking del equipo, sin detalle de los demás |
+| Métricas individuales | Las de todos | Solo las suyas |
+| Proyectos, calidad del dato, usuarios, KPIs, sincronización | Sí | No (la API responde 403) |
+
 ## Dar acceso a los BDRs
+
+`BDR_EMAIL`, `BDR_PASSWORD` y `BDR_LINK` crean al arrancar un primer usuario BDR. Para el resto:
 
 Configuración → Usuarios → **Crear acceso a todos los BDRs**. Genera una contraseña por BDR y la muestra una sola vez para que se la pases. Cada uno puede cambiarla desde el menú lateral.
 

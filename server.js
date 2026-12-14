@@ -5,7 +5,7 @@ import path from 'node:path';
 import { config } from './src/config.js';
 import './src/db.js';
 import { seedIfEmpty } from './src/seed.js';
-import { bootstrapAdmin } from './src/auth.js';
+import { bootstrapUsers } from './src/auth.js';
 import { handleApi } from './src/routes.js';
 import { startScheduler } from './src/sync.js';
 
@@ -53,8 +53,8 @@ const server = http.createServer(async (req, res) => {
 });
 
 seedIfEmpty();
-bootstrapAdmin();
+bootstrapUsers();
 server.listen(config.port, () => {
-  console.log(`IVGrowth · Trazabilidad BDR en http://localhost:${config.port}`);
+  console.log(`IVGrowth en http://localhost:${config.port}`);
   if (process.env.SYNC_ON_START !== 'false') startScheduler();
 });

@@ -25,6 +25,12 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
+      - key: BDR_EMAIL
+        sync: false
+      - key: BDR_PASSWORD
+        sync: false
+      - key: BDR_LINK
+        sync: false
       - key: AIRCALL_API_ID
         sync: false
       - key: AIRCALL_API_TOKEN

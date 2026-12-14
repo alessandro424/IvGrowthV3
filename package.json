@@ -11,6 +11,6 @@
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "sync": "node --disable-warning=ExperimentalWarning scripts/sync-once.js",
     "create-admin": "node --disable-warning=ExperimentalWarning scripts/create-admin.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/metrics.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test test/metrics.test.js test/access.test.js"
   }
 }

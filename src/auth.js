@@ -87,17 +87,26 @@ export function login(email, password) {
   return user;
 }
 
-// Crea el primer administrador desde ADMIN_EMAIL / ADMIN_PASSWORD si no existe ninguno.
-export function bootstrapAdmin() {
-  const count = db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin'").get().n;
-  if (count > 0) return null;
-  const { email, password, name } = config.admin;
-  if (!email || !password) {
+// Crea los accesos iniciales (admin y, si se define, BDR) desde las variables de entorno.
+// Nunca modifica un usuario que ya exista: su contraseña y su rol se gestionan en la app.
+export function bootstrapUsers() {
+  const exists = (email) => db.prepare('SELECT 1 FROM users WHERE lower(email) = ?').get(email);
+  const { password, name } = config.admin;
+  const email = config.admin.email?.trim().toLowerCase();
+  if (email && password) {
+    if (!exists(email)) {
+      db.prepare("INSERT INTO users(email, name, role, password_hash) VALUES(?, ?, 'admin', ?)").run(email, name, hashPassword(password));
+      console.log(`[auth] Administrador inicial creado: ${email}`);
+    }
+  } else if (!db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get()) {
     console.warn('[auth] No hay administradores. Define ADMIN_EMAIL y ADMIN_PASSWORD o ejecuta npm run create-admin.');
-    return null;
   }
-  db.prepare("INSERT INTO users(email, name, role, password_hash) VALUES(?, ?, 'admin', ?)")
-    .run(email.trim().toLowerCase(), name, hashPassword(password));
-  console.log(`[auth] Administrador inicial creado: ${email}`);
-  return email;
+
+  const b = config.bdrUser;
+  if (b.email && b.password && !exists(b.email)) {
+    const bdr = db.prepare('SELECT id, name FROM bdrs WHERE lower(email) = ?').get(b.link || b.email);
+    if (!bdr) return console.warn('[auth] Usuario BDR no creado: BDR_LINK no coincide con el email de ningún BDR.');
+    db.prepare("INSERT INTO users(email, name, role, password_hash, bdr_id) VALUES(?, ?, 'bdr', ?, ?)").run(b.email, bdr.name, hashPassword(b.password), bdr.id);
+    console.log(`[auth] Usuario BDR inicial creado: ${b.email} (métricas de ${bdr.name})`);
+  }
 }
